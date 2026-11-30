@@ -22,15 +22,7 @@
 <button id="cog" aria-label="Settings">⚙</button>
 <div class="hud" id="set" hidden>
   <b>Settings</b>
-  <label>Your car
-    <select id="car">
-      <option value="supra">Toyota Supra</option>
-      <option value="mustang">Ford Mustang</option>
-      <option value="porsche">Porsche 911</option>
-      <option value="gtr">Nissan GT-R</option>
-      <option value="civic">Honda Civic Type R</option>
-    </select>
-  </label>
+  <p class="carline">Your car: <b id="carname">Nissan GT-R R35 (Liberty Walk)</b><br><span>Press Space to change</span></p>
   <label>Traffic: <b id="tv">16</b> cars
     <input type="range" id="tr" min="0" max="40" value="16">
   </label>
@@ -38,7 +30,35 @@
   <label>Volume
     <input type="range" id="vol" min="0" max="100" value="60">
   </label>
-  <p>↑ accelerate · ↓ brake / reverse<br>← → steer (combine freely)<br>Hit a car and you restart at the start, and your money resets.</p>
+  <p class="credits">Car models: see assets/models/README.md. Ferrari 458 Italia by vicent091036; Toyota Camry 2020 by ItsDiyor (CC BY 4.0); Mustang 1965 by Godspeed (CC BY 4.0).</p>
+  <p>↑ accelerate · ↓ brake / reverse<br>← → steer (combine freely)<br>Space change car · C camera: chase / cockpit (cars with a cockpit)<br>Hit a car and you restart at the start, and your money resets.</p>
+</div>
+
+<div id="garage" hidden>
+  <canvas id="garage-canvas"></canvas>
+  <div id="garage-title"><b id="garage-name"></b><span id="garage-count"></span></div>
+  <button id="garage-prev" aria-label="Previous car" tabindex="-1">‹</button>
+  <button id="garage-next" aria-label="Next car" tabindex="-1">›</button>
+  <div id="garage-pip" hidden><span>Cockpit view · press C</span></div>
+  <div id="garage-hint">← → change car &nbsp;·&nbsp; Space choose &nbsp;·&nbsp; Esc cancel</div>
+</div>
+
+<div id="loading" role="status" aria-live="polite">
+  <video id="loading-art" src="assets/loading.mp4" poster="assets/loading.webp" autoplay muted loop playsinline preload="auto" aria-label="Rocket Bunny City Drive"></video>
+  <div id="loading-bar"><i></i></div>
+  <span id="loading-msg">Loading cars…</span>
+  <div id="intro">
+    <p class="tag">Pick your ride, cruise an endless city, and don't hit anything.</p>
+    <div class="keys">
+      <div><kbd>↑</kbd><span>Accelerate</span></div>
+      <div><kbd>↓</kbd><span>Brake / reverse</span></div>
+      <div><kbd>←</kbd><kbd>→</kbd><span>Steer</span></div>
+      <div><kbd>Space</kbd><span>Change car</span></div>
+      <div><kbd>C</kbd><span>Camera</span></div>
+    </div>
+    <p class="rules">Hit a car and you restart at the start, and your money resets.</p>
+    <button id="go" type="button">Press any key to drive</button>
+  </div>
 </div>
 
 <div id="crash">CRASH</div>

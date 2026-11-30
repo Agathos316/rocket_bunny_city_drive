@@ -1,10 +1,11 @@
 // Wide roads, multi-lane freeways and high bridges over freeways: the world model, the geometry, driving and traffic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installDom, fakeRenderer, fakeInput } from './helpers/dom.mjs';
+import { installDom, fakeRenderer, fakeInput, fakeGarage } from './helpers/dom.mjs';
 import { recordingAudio } from './helpers/audio.mjs';
 
 const dom = installDom();
+await (await import('./helpers/models.mjs')).registerFakeCars();   // every vehicle is a model file; these stand in for them
 const { Game } = await import('../src/game.js');
 const { C, ROADS, BRIDGE, TRAFFIC } = await import('../src/config.js');
 const Z = await import('../src/world/zones.js');
@@ -24,7 +25,7 @@ assert.ok(isHwy(LEVEL.i, LEVEL.j) && !isBridgeJunction(LEVEL.i, LEVEL.j));
 function makeGame({ traffic = 0 } = {}) {
   dom.elements.clear();
   const input = fakeInput(), audio = recordingAudio();
-  const game = new Game({ renderer: fakeRenderer(), input, audio, makeReflection: () => null });
+  const game = new Game({ renderer: fakeRenderer(), input, audio, makeReflection: () => null, garageView: fakeGarage() });
   game.traffic.setCount(traffic, game.player);
   return { game, input, audio };
 }
