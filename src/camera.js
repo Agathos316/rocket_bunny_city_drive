@@ -14,7 +14,8 @@ export class ChaseCamera {
   /** Put the camera directly behind the player straight away (used at the start). */
   snapTo(player) {
     this.heading = player.h;
-    this.camera.position.set(player.x, 5.2, player.z + 10.5);
+    // directly behind and above the car, wherever it is (on the ground or up on a bridge deck)
+    this.camera.position.set(player.x - Math.sin(player.h) * CAMERA.distance, player.gys + CAMERA.height, player.z - Math.cos(player.h) * CAMERA.distance);
   }
 
   resetHeading(h) {

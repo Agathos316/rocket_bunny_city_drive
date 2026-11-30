@@ -3,7 +3,7 @@
  */
 import * as THREE from 'three';
 import { BufferGeometryUtils } from 'three/addons/utils/BufferGeometryUtils.js';
-import { C, RD, PK } from '../config.js';
+import { C, RD, PK, ROADS } from '../config.js';
 
 let cache = null;
 export function getGeoms() {
@@ -32,18 +32,18 @@ function footpathSlab() {
 function tunnelPortal() {
   // Concrete face at each tunnel mouth: a wall with an arch-shaped opening matching the tube.
   const o = new THREE.Shape();
-  o.moveTo(-19, -1); o.lineTo(19, -1); o.lineTo(19, 16); o.lineTo(-19, 16); o.lineTo(-19, -1);
+  o.moveTo(-23, -1); o.lineTo(23, -1); o.lineTo(23, 17); o.lineTo(-23, 17); o.lineTo(-23, -1);
   const hole = new THREE.Path();
-  hole.moveTo(11.3, -0.5); hole.lineTo(11.3, 0);
-  hole.absellipse(0, 0, 11.3, 12.3, 0, Math.PI, false);
-  hole.lineTo(-11.3, -0.5); hole.lineTo(11.3, -0.5);
+  hole.moveTo(15.3, -0.5); hole.lineTo(15.3, 0);
+  hole.absellipse(0, 0, 15.3, 12.3, 0, Math.PI, false);
+  hole.lineTo(-15.3, -0.5); hole.lineTo(15.3, -0.5);
   o.holes.push(hole);
   return BufferGeometryUtils.mergeVertices(
     new THREE.ExtrudeGeometry(o, { depth: 1.2, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -0.6));
 }
 
 function interchangeRamp() {
-  const a = RD, rr = 32, s = new THREE.Shape();
+  const a = ROADS.freeway.half, rr = 32, s = new THREE.Shape();
   s.moveTo(a, a); s.lineTo(a + rr, a);
   s.absarc(a + rr, a + rr, rr, -Math.PI / 2, -Math.PI, true);
   s.lineTo(a, a);
@@ -66,10 +66,10 @@ function buildGeoms() {
     crosswalk: flat(3, 14),
     parkingBay: flat(0.15, 4.2),
     parkingEdge: flat(1, 0.15, 16, 1),
-    junction: flat(2 * RD, 2 * RD),
+    junction: flat(2 * ROADS.freeway.half, 2 * ROADS.freeway.half),
     footpath: footpathSlab(),
     portal: tunnelPortal(),
-    tunnel: new THREE.CylinderGeometry(1, 1, 5.4, 16, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).scale(11, 12, 1),
+    tunnel: new THREE.CylinderGeometry(1, 1, 5.4, 16, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).scale(15, 12, 1),
     interchangeRamp: interchangeRamp(),
   };
 }

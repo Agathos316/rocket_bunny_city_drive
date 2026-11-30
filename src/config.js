@@ -7,6 +7,33 @@
 export const C = 100;            // grid cell size: distance between neighbouring road centre-lines
 export const RD = 8;             // road half-width
 export const PK = 5;             // parking-lane depth between the road edge and the footpath
+/**
+ * Road kinds. `half` is the paved half-width; `lanes` are the lane centres measured from the road's centre line
+ * (traffic keeps to the left, nearest lane first = innermost). A boulevard is a city road that uses the parking
+ * strip for extra lanes, so the blocks and footpaths beside it are unchanged.
+ */
+export const ROADS = {
+  narrow:    { half: 8,    lanes: [4],                median: 0,   laneWidth: 4 },
+  boulevard: { half: 13,   lanes: [2.35, 6.05, 9.75], median: 0.5, laneWidth: 3.7 },
+  freeway:   { half: 13.5, lanes: [2.7, 6.3, 9.9],    median: 0.9, laneWidth: 3.6 },
+};
+export const BOULEVARD_SHARE = 4;   // one city road line in this many is a boulevard (never the start road)
+
+/**
+ * High bridges: at most highway interchanges one road is carried over the other on a deck this far above the freeway.
+ * The deck is flat for `flat` metres either side of the junction and ramps down over `ramp` more.
+ */
+export const BRIDGE = {
+  height: 10.5,
+  flat: 17,
+  ramp: 50,
+  halfWidth: 14.8,               // deck half-width, including the parapets
+  thickness: 1.3,
+  railHeight: 0.95,
+  minRail: 0.6,                  // parapets (and their collisions) only where the deck is at least this high
+  share: 3,                      // two interchanges in every `share` get a bridge; the rest stay level
+  pierSpacing: 10,
+};
 export const RAD = 3;            // cells kept loaded around the player, in each direction
 export const CITY_RINGS = 6;     // square rings of city around the origin, then...
 export const ZONE_PERIOD = 12;   // ...highway rings, repeating every this many rings
@@ -74,7 +101,8 @@ export const COLLISION = {
   blockBounce: 0.25,             // fraction of speed returned (reversed) when hitting a block hard
   bumpSlowdown: 0.8,
   bumpFastSpeed: 12,
-  waterHalfWidth: 9.4,           // bridge half-width: leave it and you're in the river
+  railSlowdown: 0.97,            // speed kept each frame you scrape a bridge parapet
+  railTurn: 0.2,                 // how strongly a parapet turns the car back along the deck
   crashFlashSeconds: 0.9,
 };
 
@@ -99,7 +127,6 @@ export const TRAFFIC = {
   spawnMin: 90,                  // new cars appear between these distances from the player
   spawnMax: 200,
   despawn: 215,
-  laneOffset: 4,
   cityTurnRadius: 8,
   highwayTurnRadius: 30,
   turnChanceCity: 0.4,

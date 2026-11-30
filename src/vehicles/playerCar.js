@@ -92,9 +92,10 @@ export class PlayerCar {
 
   /** Follow the road/terrain height and slope under the car. */
   followGround(dt) {
-    this.gys += (sgrid(this.x, this.z) - this.gys) * Math.min(1, dt * 12);
+    // the current height is the hint that says whether we are up on a bridge deck or on the road beneath it
+    this.gys += (sgrid(this.x, this.z, this.gys) - this.gys) * Math.min(1, dt * 12);
     const hx = Math.sin(this.h), hz = Math.cos(this.h);
-    const slope = (sgrid(this.x + hx * 2.5, this.z + hz * 2.5) - sgrid(this.x - hx * 2.5, this.z - hz * 2.5)) / 5;
+    const slope = (sgrid(this.x + hx * 2.5, this.z + hz * 2.5, this.gys) - sgrid(this.x - hx * 2.5, this.z - hz * 2.5, this.gys)) / 5;
     this.sl += (slope - this.sl) * Math.min(1, dt * 8);
   }
 

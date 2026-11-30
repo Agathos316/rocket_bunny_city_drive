@@ -5,13 +5,18 @@
  * Deterministic per (i, j); the rand() call order matters. Grid coordinates; bent into world space by the chunk manager.
  */
 import * as THREE from 'three';
-import { C, RD } from '../config.js';
+import { BRIDGE, C, ROADS } from '../config.js';
 import { rng } from '../util/math.js';
 import { Batcher } from '../util/batcher.js';
 import { getAssets } from '../assets.js';
 import { getGeoms } from './geometries.js';
-import { Fe, Gh, Hr, dzf, isDesert, roadAt } from './zones.js';
-import { ribbon, terrainGeometry } from './surfaces.js';
+import { Fe, Gh, Gt, Hr, deckAt, deckLift, dzf, isBridgeJunction, isDesert, overAxis, roadAt } from './zones.js';
+import { girder, ribbon, terrainGeometry } from './surfaces.js';
+
+const FW = ROADS.freeway;
+
+/** Is there an intersection at the corner of cell (ci, cj), and is it a bridge? (Roads on both axes there.) */
+const cornerInfo = (ci, cj) => ({ junction: roadAt(ci, cj, 'x') && roadAt(ci, cj, 'z'), bridge: isBridgeJunction(ci, cj) });
 
 export function generateHighway(i, j) {
   const { mats, castsShadow } = getAssets();
@@ -22,24 +27,36 @@ export function generateHighway(i, j) {
   const rand = rng(i * 374761393 ^ j * 668265263 ^ 91);
   const desert = isDesert(i, j);
 
-  const addMesh = (geo, mat) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.receiveShadow = true;
-    group.add(m);
-    owned.push(geo);
-  };
-  addMesh(terrainGeometry(x0, z0, desert), mats.terrain);
+  const terrain = new THREE.Mesh(terrainGeometry(x0, z0, desert), mats.terrain);
+  terrain.receiveShadow = true;
+  group.add(terrain);
+  owned.push(terrain.geometry);
+
+  // lateral positions of the lane lines, from the centre line: median edges, lane dividers, outer edge
+  const edges = FW.lanes.map((_, k) => FW.median + (k + 1) * FW.laneWidth);   // [4.5, 8.1, 11.7]
+  const medianOff = FW.median / 2;
 
   for (const axis of ['x', 'z']) {
     if (!roadAt(i, j, axis)) continue;
-    const X = axis === 'x';
-    addMesh(ribbon(X, x0, z0, 0, C, RD, 0.06), desert ? mats.desertRoad : mats.highway);
-    addMesh(ribbon(X, x0, z0, 8, C - 8, 0.17, 0.12), mats.dashLine);
+    const X = axis === 'x', ax = X ? 0 : 1;
+    const heightAt = (x, z) => Hr(x, z) + deckLift(x, z, ax);   // the road, raised where it is carried over a junction
+    // the road meets a cross road at each end of this cell; at a level junction the lane lines stop short of it
+    const startCorner = cornerInfo(i, j);
+    const endCorner = X ? cornerInfo(i + 1, j) : cornerInfo(i, j + 1);
+    const t0 = startCorner.junction && !startCorner.bridge ? FW.half + 0.5 : 0;
+    const t1 = C - (endCorner.junction && !endCorner.bridge ? FW.half + 0.5 : 0);
 
-    // a tunnel is anywhere the hill covers the road, or the road's edges (+-2.7)
+    batch.add(desert ? mats.desertRoad : mats.highway, ribbon(X, x0, z0, 0, C, FW.half, 0.06, heightAt));
+    for (const s of [-1, 1]) batch.add(mats.yellowLine, ribbon(X, x0, z0, t0, t1, 0.1, 0.1, heightAt, s * medianOff));   // double yellow centre
+    for (const s of [-1, 1]) {
+      batch.add(mats.whiteLine, ribbon(X, x0, z0, t0, t1, 0.13, 0.1, heightAt, s * edges[edges.length - 1]));        // solid edge lines
+      for (const e of edges.slice(0, -1)) batch.add(mats.dashLine, ribbon(X, x0, z0, t0, t1, 0.17, 0.12, heightAt, s * e));   // dashed lane dividers
+    }
+
+    // a tunnel is anywhere the hill covers the road, or the road's edges
     const tunnelAt = (t) => {
       const x = X ? x0 + t : x0, z = X ? z0 : z0 + t;
-      return [0, -2.7, 2.7].some((o) => dzf(Fe(X ? x + o : x, X ? z : z + o)) > 0.05);
+      return [0, -12, 12].some((o) => dzf(Fe(X ? x : x + o, X ? z + o : z)) > 0.05);
     };
     for (let k = 0; k < 20; k++) {
       const t = k * 5 + 2.5, x = X ? x0 + t : x0, z = X ? z0 : z0 + t;
@@ -54,17 +71,54 @@ export function generateHighway(i, j) {
       }
       if (dz > 0.05 || inTunnel) {
         put(G.tunnel, mats.concrete, x, R, z, 1, 1, 1, X ? Math.PI / 2 : 0);   // tunnel slice
-      } else if (R - ground > 2.5) {      // bridge: deck, rails, piers
-        put(G.box, mats.concrete, x, R - 0.6, z, X ? 5.4 : 18, 1.2, X ? 18 : 5.4);
-        put(G.box, mats.concrete, X ? x : x - 8.9, R + 0.45, X ? z - 8.9 : z, X ? 5.4 : 0.3, 0.9, X ? 0.3 : 5.4);
-        put(G.box, mats.concrete, X ? x : x + 8.9, R + 0.45, X ? z + 8.9 : z, X ? 5.4 : 0.3, 0.9, X ? 0.3 : 5.4);
-        if (k % 3 === 0) put(G.cyl, mats.concrete, x, (ground + R - 1.2) / 2, z, 1.6, R - ground - 1.2, 1.6);
+      } else if (R - ground > 2.5) {      // bridge over a valley: deck, rails, piers
+        const wide = 2 * (FW.half + 1.3), rail = FW.half + 1.1;
+        put(G.box, mats.concrete, x, R - 0.6, z, X ? 5.4 : wide, 1.2, X ? wide : 5.4);
+        put(G.box, mats.concrete, X ? x : x - rail, R + 0.45, X ? z - rail : z, X ? 5.4 : 0.3, 0.9, X ? 0.3 : 5.4);
+        put(G.box, mats.concrete, X ? x : x + rail, R + 0.45, X ? z + rail : z, X ? 5.4 : 0.3, 0.9, X ? 0.3 : 5.4);
+        if (k % 3 === 0) for (const l of [-7, 7]) put(G.cyl, mats.concrete, X ? x : x + l, (ground + R - 1.2) / 2, X ? z + l : z, 1.6, R - ground - 1.2, 1.6);
+      }
+    }
+
+    // high bridge: where this road is carried over a junction, a deck with parapets and piers under the ramps
+    const lifted = [];
+    for (let k = 0; k <= 20; k++) {
+      const t = k * 5, x = X ? x0 + t : x0, z = X ? z0 : z0 + t;
+      lifted.push(deckLift(x, z, ax));
+    }
+    const span = (min) => {
+      const ks = lifted.map((v, k) => (v >= min ? k : -1)).filter((k) => k >= 0);
+      return ks.length ? [Math.max(0, ks[0] - 1) * 5, Math.min(20, ks[ks.length - 1] + 1) * 5] : null;
+    };
+    const deckSpan = span(0.05), railSpan = span(BRIDGE.minRail);
+    if (deckSpan) batch.add(mats.concrete, girder(X, x0, z0, deckSpan[0], deckSpan[1], BRIDGE.halfWidth, 0, -BRIDGE.thickness, 0, heightAt));
+    if (railSpan) {
+      for (const s of [-1, 1]) {
+        batch.add(mats.concrete, girder(X, x0, z0, railSpan[0], railSpan[1], 0.22, s * (BRIDGE.halfWidth - 0.22), 0, BRIDGE.railHeight, heightAt));
+      }
+    }
+    for (let k = 0; k < 20; k += 2) {     // piers under the ramps (the level part rests on the abutment columns below)
+      const t = k * 5 + 2.5, x = X ? x0 + t : x0, z = X ? z0 : z0 + t, d = deckAt(x, z);
+      if (!d || d.axis !== ax || d.lift < 2.2 || Math.abs(d.along) < BRIDGE.flat) continue;
+      for (const l of [-9, 9]) {
+        const px = X ? x : x + l, pz = X ? z + l : z, bottom = Hr(px, pz) + d.lift - BRIDGE.thickness, top0 = Gt(px, pz);
+        put(G.cyl, mats.concrete, px, (top0 + bottom) / 2, pz, 1.3, bottom - top0, 1.3);
       }
     }
   }
 
-  // interchange: junction plus four large sweeping corner ramps
-  if (roadAt(i, j, 'x') && roadAt(i, j, 'z')) {
+  // bridge junction: columns carrying the level part of the deck, just outside the freeway that passes underneath
+  if (isBridgeJunction(i, j)) {
+    const ov = overAxis(i, j);
+    for (const s of [-1, 1]) {
+      for (const l of [-9, 9]) {
+        const px = ov === 0 ? x0 + s * 16.5 : x0 + l, pz = ov === 0 ? z0 + l : z0 + s * 16.5;
+        const base = Hr(px, pz) - 0.3, bottom = Hr(px, pz) + BRIDGE.height - BRIDGE.thickness;
+        put(G.cyl, mats.concrete, px, (base + bottom) / 2, pz, 1.4, bottom - base, 1.4);
+      }
+    }
+  } else if (roadAt(i, j, 'x') && roadAt(i, j, 'z')) {
+    // a level interchange: junction plus four large sweeping corner ramps
     put(G.junction, mats.interchange, x0, 0, z0);
     for (let k = 0; k < 4; k++) put(G.interchangeRamp, mats.interchange, x0, 0, z0, 1, 1, 1, k * Math.PI / 2);
   }

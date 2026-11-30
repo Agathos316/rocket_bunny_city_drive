@@ -48,14 +48,15 @@ export function terrainGeometry(x0, z0, desert) {
 
 /**
  * A road strip of half-width `w` that follows the road-grade height (or a custom height function `heightAt`).
- * X = true runs along x, otherwise along z. Subdivided into 20 pieces so it bends with the world.
+ * X = true runs along x, otherwise along z. `off` shifts the strip sideways off the road's centre line (for lane
+ * markings). Subdivided into 20 pieces so it bends with the world.
  */
-export function ribbon(X, x0, z0, t0, t1, w, lift, heightAt) {
+export function ribbon(X, x0, z0, t0, t1, w, lift, heightAt, off = 0) {
   const N = 20, pos = [], nor = [], uv = [], idx = [];
   for (let k = 0; k <= N; k++) {
     const t = t0 + (t1 - t0) * k / N;
     for (const s of [-1, 1]) {
-      const x = X ? x0 + t : x0 + s * w, z = X ? z0 + s * w : z0 + t;
+      const x = X ? x0 + t : x0 + off + s * w, z = X ? z0 + off + s * w : z0 + t;
       pos.push(x, (heightAt ? heightAt(x, z) : Hr(x, z)) + lift, z);
       nor.push(0, 1, 0);
       uv.push(k / N, s > 0 ? 1 : 0);
@@ -70,5 +71,42 @@ export function ribbon(X, x0, z0, t0, t1, w, lift, heightAt) {
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
+  return g;
+}
+
+/**
+ * A box-section beam laid along a road, for bridge decks and parapets. It is centred `off` to the side of the
+ * road's centre line, `w` is its half-width, and it runs from `bottom` to `top` relative to the road height
+ * (`heightAt`). Four faces, open at the ends; steps about every 5 units so it follows ramps and bends.
+ */
+export function girder(X, x0, z0, t0, t1, w, off, bottom, top, heightAt) {
+  const N = Math.max(1, Math.round((t1 - t0) / 5)), pos = [], uv = [], idx = [];
+  // corners of the section, in order around it: top-left, top-right, bottom-right, bottom-left
+  const corners = [[-w, top], [w, top], [w, bottom], [-w, bottom]];
+  for (let k = 0; k <= N; k++) {
+    const t = t0 + (t1 - t0) * k / N;
+    for (const [l, y] of corners) {
+      const lat = off + l, x = X ? x0 + t : x0 + lat, z = X ? z0 + lat : z0 + t;
+      pos.push(x, heightAt(x, z) + y, z);
+      uv.push(0, 0);
+    }
+  }
+  // each face needs its own vertices for crisp edges, so rebuild per face from the shared positions
+  const fpos = [], fuv = [];
+  for (let k = 0; k < N; k++) {
+    for (let c = 0; c < 4; c++) {
+      const c2 = (c + 1) % 4;
+      const a = (k * 4 + c) * 3, b = (k * 4 + c2) * 3, a2 = ((k + 1) * 4 + c) * 3, b2 = ((k + 1) * 4 + c2) * 3;
+      const base = fpos.length / 3;
+      for (const q of [a, b, a2, b2]) fpos.push(pos[q], pos[q + 1], pos[q + 2]);
+      fuv.push(0, 0, 0, 0, 0, 0, 0, 0);
+      idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(fuv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   return g;
 }

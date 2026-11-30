@@ -9,9 +9,9 @@
  * blocks(), parkedCars() and traffic() report a crash; the game decides what a crash means (restart).
  * Block and parked-car tests run in grid space; the car lives in world space, so points are converted first.
  */
-import { C, RD, PK, COLLISION } from './config.js';
-import { capsulePoints } from './util/math.js';
-import { isHwy, isRiver, isStn, toGrid } from './world/zones.js';
+import { BRIDGE, C, RD, PK, COLLISION } from './config.js';
+import { angDiff, capsulePoints } from './util/math.js';
+import { Hr, deckAt, isHwy, isRiver, isStn, riverBridgeHalf, toGrid, worldHeading } from './world/zones.js';
 
 const CORNER = 7;   // radius of the rounded block corners
 
@@ -35,7 +35,7 @@ export class Collisions {
 
         if (isRiver(i, j)) {
           const zr = cz - j * C, lane = Math.round(cx / C) * C;
-          if (zr > RD && zr < C - RD && Math.abs(cx - lane) > COLLISION.waterHalfWidth) return true;
+          if (zr > RD && zr < C - RD && Math.abs(cx - lane) > riverBridgeHalf(lane / C)) return true;
         }
         if (dist < r && !isHwy(i, j) && !isStn(i, j) && !isRiver(i, j)) {
           let nx, nz;
@@ -50,6 +50,28 @@ export class Collisions {
       }
     }
     return false;
+  }
+
+  /**
+   * The parapets of a high bridge are solid: up on the deck the car is turned back along it and slowed a little
+   * (never a restart). On the road underneath the bridge this does nothing.
+   */
+  rails(p) {
+    const [gx, gz] = toGrid(p.x, p.z), here = deckAt(gx, gz);
+    if (!here || here.lift < BRIDGE.minRail || p.gys < Hr(gx, gz) + here.lift - 2.5) return;
+    const limit = BRIDGE.halfWidth - 0.44 - COLLISION.blockRadius;   // inside face of the parapet, less the car's radius
+    let worst = 0;
+    for (const [wx, wz] of capsulePoints(p.x, p.z, p.h, COLLISION.capsuleOffset)) {
+      const q = deckAt(...toGrid(wx, wz));
+      if (q) worst = Math.max(worst, Math.abs(q.lat) - limit);
+    }
+    if (worst <= 0) return;
+    const push = -Math.sign(here.lat || 1) * worst;
+    if (here.axis === 0) p.z += push; else p.x += push;
+    const along = here.axis === 0 ? [1, 0] : [0, 1];
+    const dir = Math.sign(Math.sin(p.h) * along[0] + Math.cos(p.h) * along[1]) || 1;
+    p.h += angDiff(worldHeading(gx, gz, Math.atan2(dir * along[0], dir * along[1])), p.h) * COLLISION.railTurn;
+    p.v *= COLLISION.railSlowdown;
   }
 
   /** Speed bumps in the cells around the car. */

@@ -8,12 +8,12 @@
  * Works in grid coordinates; the chunk manager bends the finished group into world space.
  */
 import * as THREE from 'three';
-import { C, RD, PK, CAR } from '../config.js';
+import { C, RD, PK, CAR, ROADS } from '../config.js';
 import { rng } from '../util/math.js';
 import { Batcher } from '../util/batcher.js';
 import { getAssets } from '../assets.js';
 import { getGeoms } from './geometries.js';
-import { bridgeY, isHwy, isRiver, isStn, roadStyle } from './zones.js';
+import { bridgeY, isBoulevard, isHwy, isRiver, isStn, riverBridgeHalf, roadSpec, roadStyle } from './zones.js';
 import { ribbon } from './surfaces.js';
 import { buildStation } from './station.js';
 import { putParkedCar } from '../vehicles/parkedCars.js';
@@ -26,6 +26,7 @@ export function generateCity(i, j, { signals }) {
   const rand = rng(i * 374761393 ^ j * 668265263 ^ 77);
   const x0 = i * C, z0 = j * C, cx = x0 + C / 2, cz = z0 + C / 2;
   const river = isRiver(i, j), station = isStn(i, j);
+  const Wx = roadSpec(0, i, j).half, Wz = roadSpec(1, i, j).half;   // half-widths of the road along x (at z0) and along z (at x0)
 
   if (!river) put(G.footpath, mats.footpath, cx, 0, cz);
 
@@ -50,22 +51,37 @@ export function generateCity(i, j, { signals }) {
     }
   }
 
-  /* ---- road looks and centre lines: four styles, each constant along a whole road ---- */
+  /* ---- road looks and markings: four styles for ordinary roads, one multi-lane layout for boulevards ---- */
   for (const axis of [0, 1]) {
     if (axis && river) continue;
     const style = roadStyle(axis, axis ? i : j), ry = axis ? Math.PI / 2 : 0;
+    const spec = axis ? roadSpec(1, i, j) : roadSpec(0, i, j), boulevard = spec === ROADS.boulevard;
     const at = (t, l) => axis ? [x0 + l, z0 + C / 2 + t] : [x0 + C / 2 + t, z0 + l];
-    if (style) { const p = at(0, 0); put(G.roadOverlay, mats.roadOverlay[style], p[0], 0.02, p[1], 1, 1, 1, ry); }
-    if (style < 2) { const p = at(0, 0); put(G.dashLine, mats.dashLine, p[0], 0.03, p[1], 1, 1, 1, ry); }
-    if (style === 2) for (const l of [-0.35, 0.35]) { const p = at(0, l); put(G.solidLine, mats.yellowLine, p[0], 0.03, p[1], 1, 1, 1, ry); }
-    if (style === 1) for (const l of [-7.3, 7.3]) { const p = at(0, l); put(G.solidLine, mats.whiteLine, p[0], 0.03, p[1], 1, 1, 1, ry); }
+    // markings stop short of the crossing roads at both ends, however wide those are
+    const cross = axis ? [roadSpec(0, i, j).half, roadSpec(0, i, j + 1).half] : [roadSpec(1, i, j).half, roadSpec(1, i + 1, j).half];
+    const stretch = (C - 2 * Math.max(...cross)) / (C - 2 * RD);
+    if (boulevard) {
+      const p = at(0, 0);
+      if (style) put(G.roadOverlay, mats.roadOverlay[style], p[0], 0.02, p[1], stretch, 1, spec.half / RD, ry);
+      const { median, laneWidth } = spec, lanes = spec.lanes.length;
+      for (const s of [-1, 1]) {
+        const y = at(0, s * 0.35); put(G.solidLine, mats.yellowLine, y[0], 0.03, y[1], stretch, 1, 1, ry);             // double yellow
+        for (let k = 1; k < lanes; k++) { const d = at(0, s * (median + k * laneWidth)); put(G.dashLine, mats.dashLine, d[0], 0.03, d[1], stretch, 1, 1, ry); }
+        const e = at(0, s * (median + lanes * laneWidth)); put(G.solidLine, mats.whiteLine, e[0], 0.03, e[1], stretch, 1, 1, ry);   // edge lines
+      }
+    } else {
+      if (style) { const p = at(0, 0); put(G.roadOverlay, mats.roadOverlay[style], p[0], 0.02, p[1], stretch, 1, 1, ry); }
+      if (style < 2) { const p = at(0, 0); put(G.dashLine, mats.dashLine, p[0], 0.03, p[1], stretch, 1, 1, ry); }
+      if (style === 2) for (const l of [-0.35, 0.35]) { const p = at(0, l); put(G.solidLine, mats.yellowLine, p[0], 0.03, p[1], stretch, 1, 1, ry); }
+      if (style === 1) for (const l of [-7.3, 7.3]) { const p = at(0, l); put(G.solidLine, mats.whiteLine, p[0], 0.03, p[1], stretch, 1, 1, ry); }
+    }
   }
 
   /* ---- traffic lights: four corner poles, each with a head facing each approach ---- */
   const group2 = (i + j) & 1;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      const px = x0 + sx * 10, pz = z0 + sz * 10;
+      const px = x0 + sx * (Wz + 2), pz = z0 + sz * (Wx + 2);
       put(G.box, mats.signalPole, px, 3, pz, 0.3, 6, 0.3);
       for (let axis = 0; axis < 2; axis++) {
         const hx = axis === 0 ? px + sx * 0.5 : px, hz = axis === 0 ? pz : pz + sz * 0.5;
@@ -80,7 +96,8 @@ export function generateCity(i, j, { signals }) {
   /* ---- kerbside parking: marked bays in the strip beside each road, some with parked cars ---- */
   for (const axis of [0, 1]) {
     for (const side of [-1, 1]) {
-      // no bays on the side that faces a river, highway or petrol station (there's no kerb there)
+      // no bays beside a boulevard (its parking strip is lanes), nor on the side that faces a river, highway or petrol station
+      if (isBoulevard(axis, axis ? i : j)) continue;
       const ni = axis && side < 0 ? i - 1 : i, nj = !axis && side < 0 ? j - 1 : j;
       if (isRiver(ni, nj) || isStn(ni, nj) || isHwy(ni, nj)) continue;
       const ry = axis ? Math.PI / 2 : 0;
@@ -104,19 +121,24 @@ export function generateCity(i, j, { signals }) {
   /* ---- river: water, low banks, and a ramped bridge carrying the north-south road ---- */
   if (river) {
     put(G.water, mats.water, x0 + C / 2, 0.1, z0 + C / 2);
-    for (const zz of [z0 + RD + 0.3, z0 + C - RD - 0.3]) put(G.box, mats.footpath, x0 + C / 2, 0.4, zz, C - 26, 0.8, 0.6);
-    const deckHeight = (x, z) => bridgeY(z - z0);
-    for (const [geo, mat] of [[ribbon(false, x0, z0, RD, C - RD, 9.3, 0.05, deckHeight), mats.highway], [ribbon(false, x0, z0, RD, C - RD, 0.17, 0.1, deckHeight), mats.dashLine]]) {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.receiveShadow = true;
-      group.add(mesh);
-      owned.push(geo);
+    for (const zz of [z0 + RD + 0.3, z0 + C - RD - 0.3]) put(G.box, mats.footpath, x0 + C / 2, 0.4, zz, C - 30, 0.8, 0.6);
+    const deckHeight = (x, z) => bridgeY(z - z0), half = riverBridgeHalf(i), spec = roadSpec(1, i, j);
+    const strip = (w, lift, off = 0) => ribbon(false, x0, z0, RD, C - RD, w, lift, deckHeight, off);
+    batch.add(mats.highway, strip(half - 0.1, 0.05));
+    if (spec === ROADS.boulevard) {                                                      // a multi-lane bridge carries the boulevard markings across
+      for (const s of [-1, 1]) {
+        batch.add(mats.yellowLine, strip(0.1, 0.1, s * 0.35));
+        for (let k = 1; k < spec.lanes.length; k++) batch.add(mats.dashLine, strip(0.17, 0.1, s * (spec.median + k * spec.laneWidth)));
+        batch.add(mats.whiteLine, strip(0.1, 0.1, s * (spec.median + spec.lanes.length * spec.laneWidth)));
+      }
+    } else {
+      batch.add(mats.dashLine, strip(0.17, 0.1));
     }
     for (let k = 0; k < 28; k++) {                                                       // rails and girders
       const t = RD + (k + 0.5) * 3, hh = bridgeY(t);
       for (const s of [-1, 1]) {
-        put(G.box, mats.concrete, x0 + s * 9.4, hh + 0.55, z0 + t, 0.3, 1, 3.1);
-        put(G.box, mats.concrete, x0 + s * 9.4, hh - 0.5, z0 + t, 0.5, 0.9, 3.1);
+        put(G.box, mats.concrete, x0 + s * half, hh + 0.55, z0 + t, 0.3, 1, 3.1);
+        put(G.box, mats.concrete, x0 + s * half, hh - 0.5, z0 + t, 0.5, 0.9, 3.1);
       }
     }
     for (let k = 0; k < 7; k++) {                                                        // piers
@@ -127,8 +149,8 @@ export function generateCity(i, j, { signals }) {
 
   /* ---- crosswalks on every arm of the intersection ---- */
   for (const s of [-1, 1]) {
-    put(G.crosswalk, mats.crosswalk, x0 + s * 10.7, 0.035, z0);
-    put(G.crosswalk, mats.crosswalk, x0, 0.035, z0 + s * 10.7, 1, 1, 1, Math.PI / 2);
+    put(G.crosswalk, mats.crosswalk, x0 + s * (Wz + 2.7), 0.035, z0, 1, 1, (Wx - 1) / 7);                 // across the road along x
+    put(G.crosswalk, mats.crosswalk, x0, 0.035, z0 + s * (Wx + 2.7), 1, 1, (Wz - 1) / 7, Math.PI / 2);   // across the road along z
   }
 
   /* ---- street trees along the footpath edge ---- */
@@ -152,8 +174,9 @@ export function generateCity(i, j, { signals }) {
     group.add(m);
     bumps.push({ x, z, ax: axis, in: false });
   };
-  if (!river && ((i === 0 && j === 0) || rand() < 0.5)) addBump(x0, cz, 'z');
-  if (rand() < 0.5) addBump(cx, z0, 'x');
+  const bumpZ = !river && ((i === 0 && j === 0) || rand() < 0.5), bumpX = rand() < 0.5;
+  if (bumpZ && Wz === RD) addBump(x0, cz, 'z');     // no speed bumps on boulevards
+  if (bumpX && Wx === RD) addBump(cx, z0, 'x');
 
   return { group, owned, bumps, parked };
 }

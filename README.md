@@ -50,9 +50,16 @@ checkbox and Volume slider are in the settings panel. Sound also pauses while th
 ## What is in the world
 
 - Cities: bent (not ruler-straight) roads, four road styles, traffic lights, kerbside parking, speed bumps,
-  petrol stations, rounded footpaths, rivers crossed by ramped bridges.
-- Highways: rolling hills, tunnels, bridges, interchanges, faster traffic. Highway rings alternate between green
-  country and desert.
+  petrol stations, rounded footpaths, rivers crossed by ramped bridges. About one road in four is a wide
+  three-lane-per-direction **boulevard** (it uses the parking strip, so the blocks beside it are unchanged).
+- Highways: three-lane-per-direction **freeways**, rolling hills, tunnels, valley bridges, interchanges, faster
+  traffic. Highway rings alternate between green country and desert.
+- **High bridges:** at about two in three freeway interchanges one road is carried over the other on a deck about
+  10 m above the freeway, with parapets, a box-section girder and piers. You can drive both the deck and the freeway
+  underneath it; traffic does the same and cars on different levels ignore each other.
+
+![Freeway under a high bridge](docs/screenshot-bridge.png)
+![Boulevard](docs/screenshot-boulevard.png)
 - The world repeats a 12-ring pattern outwards (6 city rings, 6 highway rings), so the next city appears after a
   stretch of highway. Every cell is generated deterministically from its grid position, so it looks the same
   each time you return.
@@ -106,16 +113,18 @@ vendor/three/           three.js r128 (ES module build + BufferGeometryUtils), M
 ## Configuration
 
 Everything tunable is in `src/config.js`: top speed, acceleration, braking, steering, camera distance, traffic
-density and speeds, signal timing, world size and the zone pattern, the car list and the key map.
+density and speeds, signal timing, world size and the zone pattern, the car list and the key map. Road widths and
+lane positions are in `ROADS`, the boulevard frequency in `BOULEVARD_SHARE`, and bridge height, ramp length, deck
+width and how many interchanges get a bridge are in `BRIDGE`.
 
 ## Tests
 
 ```
-npm test             # Node's built-in runner, no dependencies, ~15 s
+npm test             # Node's built-in runner, no dependencies, ~25 s
 npm run test:browser # Playwright + headless Chromium smoke test (see below)
 ```
 
-`npm test` runs 59 tests:
+`npm test` runs 82 tests:
 
 - the pure world functions (zones, rivers, stations, heights, the warp and its inverse, terrain carved below roads);
 - the whole `Game` headless against a stub DOM and a fake renderer: boot, acceleration and money, up+left combining,
@@ -127,7 +136,12 @@ npm run test:browser # Playwright + headless Chromium smoke test (see below)
 - the audio manager against a fake Web Audio context: engine pitch through the gears, zone detection, the graph
   being built only after a gesture, squeal and ambience logic, birds only in the countryside, one-shot sounds
   and their rate limit, mute and volume, pausing when hidden, and the game triggering the right sound for a crash,
-  wall hit, bump and landing.
+  wall hit, bump and landing;
+- roads (`tests/roads.test.mjs`): road kinds and lane positions, which interchanges are bridged, the deck profile
+  (height, gradient under 0.3, clearance), the ground/deck choice at one spot, flat terrain around interchanges,
+  geometry builds, driving over and under a bridge, camera on the deck, parapets, traffic lane choice, cars on
+  different levels not blocking each other, no turns on bridges, turns at level junctions, cars stopping at red on
+  boulevards, cars tilting on ramps, boulevard parking and the wider river bridge.
 
 `npm run test:browser` starts the server, opens the game in headless Chromium, checks that the world streams in,
 the canvas is not blank, ↑ and ↑+← work, the settings panel and car selection work, the highway and second city
@@ -164,6 +178,13 @@ This is a port, not a redesign: the look, world and controls are meant to be the
 - The sound settings are not remembered between visits.
 - Any crash (traffic, parked car, river) simply restarts you; there is no damage model.
 - Traffic only drives on straight grid lines and Bezier turns; there is no overtaking.
+- Bridges exist only at freeway interchanges. The city has no bridges over freeways, and there are no on/off ramps
+  joining the freeway to the bridge road.
+- Bridge piers and abutment columns are visual only (they stand outside the driving lanes, with no collision).
+  The freeway median is painted, not a solid barrier. Parapets do collide: you scrape along them and are turned
+  back along the deck, never restarted.
+- Bridge and multi-lane driving has been checked by Node tests and by looking at screenshots, not by playing it on
+  a real GPU or by hand.
 
 ## Upgrading three.js
 
