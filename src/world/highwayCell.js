@@ -10,7 +10,7 @@ import { rng } from '../util/math.js';
 import { Batcher } from '../util/batcher.js';
 import { getAssets } from '../assets.js';
 import { getGeoms } from './geometries.js';
-import { Fe, Gh, Gt, Hr, deckAt, deckLift, dzf, isBridgeJunction, isDesert, overAxis, roadAt } from './zones.js';
+import { Fe, Gh, Gt, Hr, bridgeAt, dzf, isBridgeJunction, isDesert, overAxis, roadAt, valleyDrop } from './zones.js';
 import { girder, ribbon, terrainGeometry } from './surfaces.js';
 import { getTrees } from './trees.js';
 import { buildTown, townHouses } from './town.js';
@@ -41,7 +41,7 @@ export function generateHighway(i, j) {
   for (const axis of ['x', 'z']) {
     if (!roadAt(i, j, axis)) continue;
     const X = axis === 'x', ax = X ? 0 : 1;
-    const heightAt = (x, z) => Hr(x, z) + deckLift(x, z, ax);   // the road, raised where it is carried over a junction
+    const heightAt = (x, z) => Hr(x, z) - valleyDrop(x, z, ax);   // the road, lower where it dips into a valley
     // the road meets a cross road at each end of this cell; at a level junction the lane lines stop short of it
     const startCorner = cornerInfo(i, j);
     const endCorner = X ? cornerInfo(i + 1, j) : cornerInfo(i, j + 1);
@@ -82,41 +82,36 @@ export function generateHighway(i, j) {
       }
     }
 
-    // high bridge: where this road is carried over a junction, a deck with parapets and piers under the ramps
-    const lifted = [];
+    // valley interchange. The level road crosses the valley on a deck with parapets; the other road, down in the valley,
+    // has a barrier along each side. Both are found by sampling every 5 m along the road.
+    const clears = [], drops = [];
     for (let k = 0; k <= 20; k++) {
-      const t = k * 5, x = X ? x0 + t : x0, z = X ? z0 : z0 + t;
-      lifted.push(deckLift(x, z, ax));
+      const t = k * 5, x = X ? x0 + t : x0, z = X ? z0 : z0 + t, b = bridgeAt(x, z);
+      clears.push(b && b.axis === ax ? b.clear : 0);
+      drops.push(valleyDrop(x, z, ax));
     }
-    const span = (min) => {
-      const ks = lifted.map((v, k) => (v >= min ? k : -1)).filter((k) => k >= 0);
+    const span = (values, min) => {
+      const ks = values.map((v, k) => (v >= min ? k : -1)).filter((k) => k >= 0);
       return ks.length ? [Math.max(0, ks[0] - 1) * 5, Math.min(20, ks[ks.length - 1] + 1) * 5] : null;
     };
-    const deckSpan = span(0.05), railSpan = span(BRIDGE.minRail);
+    const deckSpan = span(clears, 0.35), railSpan = span(clears, BRIDGE.minRail), wallSpan = span(drops, BRIDGE.minRail);
     if (deckSpan) batch.add(mats.concrete, girder(X, x0, z0, deckSpan[0], deckSpan[1], BRIDGE.halfWidth, 0, -BRIDGE.thickness, 0, heightAt));
-    if (railSpan) {
+    for (const [sp, level] of [[railSpan, 0], [wallSpan, 1]]) {   // parapets on the bridge, barriers beside the valley road
+      if (!sp) continue;
       for (const s of [-1, 1]) {
-        batch.add(mats.concrete, girder(X, x0, z0, railSpan[0], railSpan[1], 0.22, s * (BRIDGE.halfWidth - 0.22), 0, BRIDGE.railHeight, heightAt));
-      }
-    }
-    for (let k = 0; k < 20; k += 2) {     // piers under the ramps (the level part rests on the abutment columns below)
-      const t = k * 5 + 2.5, x = X ? x0 + t : x0, z = X ? z0 : z0 + t, d = deckAt(x, z);
-      if (!d || d.axis !== ax || d.lift < 2.2 || Math.abs(d.along) < BRIDGE.flat) continue;
-      for (const l of [-9, 9]) {
-        const px = X ? x : x + l, pz = X ? z + l : z, bottom = Hr(px, pz) + d.lift - BRIDGE.thickness, top0 = Gt(px, pz);
-        put(G.cyl, mats.concrete, px, (top0 + bottom) / 2, pz, 1.3, bottom - top0, 1.3);
+        batch.add(mats.concrete, girder(X, x0, z0, sp[0], sp[1], 0.22, s * (BRIDGE.halfWidth - 0.22), 0, level ? BRIDGE.railHeight + 0.2 : BRIDGE.railHeight, heightAt));
       }
     }
   }
 
-  // bridge junction: columns carrying the level part of the deck, just outside the freeway that passes underneath
+  // valley interchange: columns standing on the valley floor beside the valley road, carrying the level road's deck
   if (isBridgeJunction(i, j)) {
     const ov = overAxis(i, j);
     for (const s of [-1, 1]) {
       for (const l of [-9, 9]) {
-        const px = ov === 0 ? x0 + s * 16.5 : x0 + l, pz = ov === 0 ? z0 + l : z0 + s * 16.5;
-        const base = Hr(px, pz) - 0.3, bottom = Hr(px, pz) + BRIDGE.height - BRIDGE.thickness;
-        put(G.cyl, mats.concrete, px, (base + bottom) / 2, pz, 1.4, bottom - base, 1.4);
+        const px = ov === 0 ? x0 + s * (BRIDGE.halfWidth + 2.7) : x0 + l, pz = ov === 0 ? z0 + l : z0 + s * (BRIDGE.halfWidth + 2.7);
+        const base = Gt(px, pz) - 0.3, bottom = Hr(px, pz) - BRIDGE.thickness;
+        if (bottom - base > 0.5) put(G.cyl, mats.concrete, px, (base + bottom) / 2, pz, 1.4, bottom - base, 1.4);
       }
     }
   } else if (roadAt(i, j, 'x') && roadAt(i, j, 'z')) {

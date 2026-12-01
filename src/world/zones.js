@@ -66,50 +66,104 @@ export const roadSpec = (axis, i, j) =>
 /** Half-width of the bridge over the river for the north-south road on grid line `i`. */
 export const riverBridgeHalf = (i) => (isBoulevard(1, i) ? ROADS.boulevard.half + 1.4 : 9.4);
 
-/* ------------------------------------------------------------ high bridges at interchanges */
+/* ------------------------------------------------------------ valley interchanges */
 
 const hash2 = (i, j) => Math.imul(i * 73856093 ^ j * 19349663 ^ 0x5bd1, 2654435761) >>> 0;
 const cornerOf = (v) => Math.round(v / INTERCHANGE_SPACING) * INTERCHANGE_SPACING;
 
-/** Does the interchange at the corner of cell (i, j) carry one road over the other on a high bridge? */
-export const isBridgeJunction = (i, j) =>
-  isHwy(i, j) && roadAt(i, j, 'x') && roadAt(i, j, 'z') && hash2(i, j) % BRIDGE.share !== 0;
+/** Per-junction facts, worked out once: is it a valley interchange, which road stays level, how far the grade is raised. */
+const junctions = new Map();
+function junctionAt(i, j) {
+  const key = (i + 4096) * 8192 + (j + 4096);
+  let info = junctions.get(key);
+  if (!info) {
+    const bridge = isHwy(i, j) && roadAt(i, j, 'x') && roadAt(i, j, 'z') && hash2(i, j) % BRIDGE.share !== 0 && hwAt(i * C, j * C) >= BRIDGE.minWeight;
+    const over = (hash2(i, j) >> 8) & 1;
+    info = { bridge, over, raise: bridge ? requiredRaise(i * C, j * C, 1 - over) : 0 };
+    junctions.set(key, info);
+  }
+  return info;
+}
 
-/** Which road of a bridge junction is on the bridge: 0 = the one along x, 1 = the one along z. */
-export const overAxis = (i, j) => (hash2(i, j) >> 8) & 1;
+/**
+ * How far the road grade must be raised at a valley interchange so that the valley road, which dips `drop` below the
+ * grade, stays at least `minGrade` above sea level along its whole length. The raise eases off with distance from the
+ * junction (see Hr), so each point along the road asks for what it needs and the largest request wins.
+ */
+function requiredRaise(x, z, valleyAxis) {
+  let need = 0;
+  for (let a = -(BRIDGE.flat + BRIDGE.ramp); a <= BRIDGE.flat + BRIDGE.ramp; a += 1) {
+    const base = valleyAxis === 0 ? baseGrade(x + a, z) : baseGrade(x, z + a);
+    const share = 1 - ss(60, 150, Math.abs(a));
+    need = Math.max(need, (BRIDGE.depth * rampProfile(Math.abs(a)) + BRIDGE.minGrade - base) / share);
+  }
+  return need;
+}
 
-/** 1 on the flat deck, easing down to 0 at the foot of the ramps; `a` is the distance from the junction along the road. */
+/** Does the interchange at the corner of cell (i, j) put one freeway in a valley under the other? */
+export const isBridgeJunction = (i, j) => junctionAt(i, j).bridge;
+
+/** Which road of a valley interchange stays level and crosses the valley on a bridge: 0 = the one along x, 1 = the one along z. */
+export const overAxis = (i, j) => junctionAt(i, j).over;
+
+/** 1 at the junction and out to `flat` metres, easing down to 0 at the foot of the ramps; `a` is the distance along the road. */
 const rampProfile = (a) => {
   const u = (a - BRIDGE.flat) / BRIDGE.ramp;
   return u <= 0 ? 1 : u >= 1 ? 0 : 1 - (0.5 * u + 0.5 * ss(0, 1, u));
 };
 
-/**
- * The bridge deck above grid point (x, z), or null: { lift (height above the road grade), lat (distance from the
- * deck centre line), axis (which road), along }. Only the road that is carried over the junction has a deck.
- */
-export function deckAt(x, z) {
-  const nx = cornerOf(x), nz = cornerOf(z), i = nx / C, j = nz / C;
-  if (!isBridgeJunction(i, j)) return null;
-  const axis = overAxis(i, j);
-  const along = axis === 0 ? x - nx : z - nz, lat = axis === 0 ? z - nz : x - nx;
-  const a = Math.abs(along);
-  if (a >= BRIDGE.flat + BRIDGE.ramp || Math.abs(lat) > BRIDGE.halfWidth) return null;
-  return { lift: BRIDGE.height * rampProfile(a), lat, axis, along };
+/** How far below the road grade the road along `axis` (0 = x, 1 = z) runs at (x, z): only the valley road of a valley interchange dips. */
+export function valleyDrop(x, z, axis) {
+  const nx = cornerOf(x), nz = cornerOf(z), info = junctionAt(nx / C, nz / C);
+  if (!info.bridge || info.over === axis) return 0;
+  return BRIDGE.depth * rampProfile(Math.abs(axis === 0 ? x - nx : z - nz));
 }
 
-/** How far the road along `axis` (0 = x, 1 = z) is raised above the road grade at (x, z). */
-export const deckLift = (x, z, axis) => {
-  const d = deckAt(x, z);
-  return d && d.axis === axis ? d.lift : 0;
-};
+/**
+ * The valley road at grid point (x, z), or null: { drop (how far below the grade its surface is), lat (distance from
+ * its centre line), axis (0 = along x, 1 = along z), along (distance from the junction) }. Valid for any lateral offset.
+ */
+export function valleyAt(x, z) {
+  const nx = cornerOf(x), nz = cornerOf(z), info = junctionAt(nx / C, nz / C);
+  if (!info.bridge) return null;
+  const axis = 1 - info.over, along = axis === 0 ? x - nx : z - nz, lat = axis === 0 ? z - nz : x - nx;
+  if (Math.abs(along) >= BRIDGE.flat + BRIDGE.ramp) return null;
+  return { drop: BRIDGE.depth * rampProfile(Math.abs(along)), lat, axis, along };
+}
+
+/** Where the valley sides stop rising (distance from the valley road's centre line) for a valley `drop` metres deep. */
+export const bankEnd = (drop) => BRIDGE.bankStart + BRIDGE.bankRun + BRIDGE.bankSlope * drop;
+
+/**
+ * The level road's bridge over the valley at grid point (x, z), or null: { lat (distance from the bridge's centre
+ * line), s (distance from the valley road), axis (which road), clear (how far the ground below is under the deck) }.
+ */
+export function bridgeAt(x, z) {
+  const nx = cornerOf(x), nz = cornerOf(z), info = junctionAt(nx / C, nz / C);
+  if (!info.bridge) return null;
+  const axis = info.over, s = axis === 0 ? x - nx : z - nz, lat = axis === 0 ? z - nz : x - nx;
+  if (Math.abs(lat) > BRIDGE.halfWidth || Math.abs(s) >= bankEnd(BRIDGE.depth)) return null;
+  const cut = 1 - ss(BRIDGE.bankStart, bankEnd(BRIDGE.depth), Math.abs(s));
+  return { lat, s, axis, clear: 0.3 + BRIDGE.depth * cut };
+}
 
 /* ------------------------------------------------------------ heights */
 
-/** Road grade: height of the road surface on highways. */
-export const Hr = (x, z) => {
+/** The road grade before any valley-interchange plateau is added. */
+function baseGrade(x, z) {
   const w = hwAt(x, z);
   return w ? w * 11 * (1 + 0.9 * (0.6 * Math.sin(x * 0.011 + 1) * Math.cos(z * 0.009) + 0.4 * Math.sin((x + z) * 0.006 + 2))) : 0;
+}
+
+/**
+ * Road grade: height of the road surface on highways. Around a valley interchange the grade is raised just enough
+ * that the valley floor stays above sea level, easing back to the normal grade 150 m away.
+ */
+export const Hr = (x, z) => {
+  const h = baseGrade(x, z);
+  if (!h) return 0;
+  const nx = cornerOf(x), nz = cornerOf(z), raise = junctionAt(nx / C, nz / C).raise;
+  return raise ? h + raise * (1 - ss(60, 150, Math.hypot(x - nx, z - nz))) : h;
 };
 
 /** Terrain offset relative to the road: positive = hill over the road (tunnel), negative = valley (bridge). */
@@ -131,12 +185,13 @@ export function Gt(x, z) {
   let y = Gh(x, z);
   for (const X of [0, 1]) {
     const lc = Math.round((X ? x : z) / C) * C, lat = Math.abs((X ? x : z) - lc);
-    if (lat > 22) continue;
+    if (lat > bankEnd(BRIDGE.depth)) continue;
     const i = X ? lc / C : Math.floor(x / C), j = X ? Math.floor(z / C) : lc / C;
     if (!roadAt(i, j, X ? 'z' : 'x')) continue;
-    const px = X ? lc : x, pz = X ? z : lc, R = Hr(px, pz);
+    const px = X ? lc : x, pz = X ? z : lc, drop = valleyDrop(px, pz, X), R = Hr(px, pz) - drop;   // the valley road runs in a cutting
+    if (lat > 22 && lat > bankEnd(drop)) continue;
     const tgt = dzf(Fe(px, pz)) > 0.05 ? Math.max(y, R + 13.5) : Math.min(y, R - 0.3);
-    y += (tgt - y) * (1 - ss(15.5, 22, lat));
+    y += (tgt - y) * (1 - ss(BRIDGE.bankStart, bankEnd(drop), lat));
   }
   const nx = Math.round(x / INTERCHANGE_SPACING) * INTERCHANGE_SPACING, nz = Math.round(z / INTERCHANGE_SPACING) * INTERCHANGE_SPACING;
   if (isHwy(nx / C, nz / C) && roadAt(nx / C, nz / C, 'x') && roadAt(nx / C, nz / C, 'z')) {
@@ -188,31 +243,24 @@ export function cityBridgeY(x, z) {
   return Math.abs(x - li * C) <= riverBridgeHalf(li) - 0.1 ? bridgeY(zr) : 0;
 }
 
-/** Height of the ground-level surface at (x, z): road, river bridge or terrain (ignores high bridge decks). */
-function groundSurf(x, z) {
+/**
+ * Height of what the car drives on at (x, z): road, river bridge or terrain. At a valley interchange the two roads
+ * cross at one (x, z) on different levels; `hint` (the height the car is at) picks the bridge if the car is up on
+ * it and the valley road otherwise. Without a hint you get the lower one.
+ */
+function groundSurf(x, z, hint) {
   const R = Hr(x, z);
   if (R <= 0.001) return cityBridgeY(x, z);
   const lx = Math.round(z / C) * C, lz = Math.round(x / C) * C, reach = ROADS.freeway.half + 2;
-  if (Math.abs(z - lx) < reach && roadAt(Math.floor(x / C), lx / C, 'x')) return R;
-  if (Math.abs(x - lz) < reach && roadAt(lz / C, Math.floor(z / C), 'z')) return R;
-  return Gt(x, z);
+  const onX = Math.abs(z - lx) < reach && roadAt(Math.floor(x / C), lx / C, 'x');
+  const onZ = Math.abs(x - lz) < reach && roadAt(lz / C, Math.floor(z / C), 'z');
+  if (!onX && !onZ) return Gt(x, z);
+  const yx = onX ? R - valleyDrop(x, z, 0) : Infinity, yz = onZ ? R - valleyDrop(x, z, 1) : Infinity;
+  const low = Math.min(yx, yz), high = onX && onZ ? Math.max(yx, yz) : low;
+  return hint !== undefined && hint > low + 2.5 ? high : low;
 }
 
-/**
- * Height of whatever the car drives on at grid point (x, z): road, bridge deck or terrain.
- * Where a high bridge crosses a freeway there are two surfaces at the same (x, z); `hint` (the height the car is
- * currently at) picks the deck if the car is up on it and the road below otherwise. Without a hint, the ground.
- */
-export function surf(x, z, hint) {
-  if (hint !== undefined) {
-    const d = deckAt(x, z);
-    if (d && d.lift > 0.02) {
-      const top = Hr(x, z) + d.lift;
-      if (hint > top - 2.5) return top;
-    }
-  }
-  return groundSurf(x, z);
-}
+export const surf = groundSurf;
 
 /* ------------------------------------------------------------ world warp */
 

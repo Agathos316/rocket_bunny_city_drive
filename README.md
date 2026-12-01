@@ -57,16 +57,18 @@ checkbox and Volume slider are in the settings panel. Sound also pauses while th
   three-lane-per-direction **boulevard** (it uses the parking strip, so the blocks beside it are unchanged).
 - Highways: three-lane-per-direction **freeways**, rolling hills, tunnels, valley bridges, interchanges, faster
   traffic. Highway rings alternate between green country and desert.
-- **High bridges:** at about two in three freeway interchanges one road is carried over the other on a deck about
-  10 m above the freeway, with parapets, a box-section girder and piers. You can drive both the deck and the freeway
-  underneath it; traffic does the same and cars on different levels ignore each other.
+- **Valley interchanges:** at about two in three freeway interchanges one road stays level and crosses on a bridge,
+  while the other freeway dips about 8 m into a valley (grassy or sandy sides, a concrete barrier along each side of the
+  road) and passes underneath. You can drive both the bridge and the valley road; traffic does the same, and cars on
+  different levels ignore each other. The road grade around such a junction is raised a little so the valley floor
+  is never below sea level.
 - Towns: on a green (grassland) stretch the last two highway rings before the next city are towns of one and two storey houses (gable roofs, doors, chimneys, plinths that cope with slopes) with open plots between them. Houses are solid: hit one and you bounce off like a city block (`src/world/town.js`).
 - People: walkers (shirts, trousers and skin tones vary) stroll round the footpath of every city block, and in towns someone paces about in the front garden of roughly every second house. Their paths are pure functions of the clock (`src/world/people.js`); the nearest 90 are drawn with instanced meshes and swing arms and legs (`src/traffic/pedestrianManager.js`). City footpaths are out of the car's reach, but running over a person in a town garden is a crash like any other.
 - The world repeats a 12-ring pattern outwards (6 city rings, 6 highway rings), so the next city appears after a
   stretch of highway. Every cell is generated deterministically from its grid position, so it looks the same
   each time you return.
 
-![Freeway under a high bridge](docs/screenshot-bridge.png)
+![A freeway in a valley under a level bridge](docs/screenshot-valley.png)
 ![Boulevard](docs/screenshot-boulevard.png)
 
 ## Project layout
@@ -121,8 +123,8 @@ tools/car-pipeline/    offline scripts that turned big car models into the game-
 
 Everything tunable is in `src/config.js`: top speed, acceleration, braking, steering, camera distance, traffic
 density and speeds, signal timing, world size and the zone pattern, the car list and the key map. Road widths and
-lane positions are in `ROADS`, the boulevard frequency in `BOULEVARD_SHARE`, and bridge height, ramp length, deck
-width and how many interchanges get a bridge are in `BRIDGE`.
+lane positions are in `ROADS`, the boulevard frequency in `BOULEVARD_SHARE`, and valley depth, ramp length, bridge
+width, bank shape and how many interchanges get a valley are in `BRIDGE`.
 
 ## Tests
 
@@ -131,7 +133,7 @@ npm test             # Node's built-in runner, no dependencies, ~25 s
 npm run test:browser # Playwright + headless Chromium smoke test (see below)
 ```
 
-`npm test` runs 97 tests:
+`npm test` runs 99 tests:
 
 - the pure world functions (zones, rivers, stations, heights, the warp and its inverse, terrain carved below roads);
 - the whole `Game` headless against a stub DOM and a fake renderer: boot, acceleration and money, up+left combining,
@@ -144,11 +146,12 @@ npm run test:browser # Playwright + headless Chromium smoke test (see below)
   being built only after a gesture, squeal and ambience logic, birds only in the countryside, one-shot sounds
   and their rate limit, mute and volume, pausing when hidden, and the game triggering the right sound for a crash,
   wall hit, bump and landing;
-- roads (`tests/roads.test.mjs`): road kinds and lane positions, which interchanges are bridged, the deck profile
-  (height, gradient under 0.3, clearance), the ground/deck choice at one spot, flat terrain around interchanges,
-  geometry builds, driving over and under a bridge, camera on the deck, parapets, traffic lane choice, cars on
-  different levels not blocking each other, no turns on bridges, turns at level junctions, cars stopping at red on
-  boulevards, cars tilting on ramps, boulevard parking and the wider river bridge.
+- roads (`tests/roads.test.mjs`): road kinds and lane positions, which interchanges get a valley, the valley profile
+  (depth, gradient under 20%, clearance under the bridge), the valley floor kept above sea level, the bridge/valley
+  choice at one spot, the valley cut into the terrain, geometry builds, driving across the bridge and down through the
+  valley, the camera under the bridge, bridge parapets and valley barriers, traffic lane choice, cars on different
+  levels not blocking each other, no turns at a valley interchange, turns at level junctions, cars stopping at red on
+  boulevards, cars tilting down and up the valley ramps, boulevard parking and the wider river bridge.
 
 `npm run test:browser` starts the server, opens the game in headless Chromium, checks that the world streams in,
 the canvas is not blank, ↑ and ↑+← work, the settings panel and car selection work, the highway and second city
@@ -185,11 +188,13 @@ This is a port, not a redesign: the look, world and controls are meant to be the
 - The sound settings are not remembered between visits.
 - Any crash (traffic, parked car, river) simply restarts you; there is no damage model.
 - Traffic only drives on straight grid lines and Bezier turns; there is no overtaking.
-- Bridges exist only at freeway interchanges. The city has no bridges over freeways, and there are no on/off ramps
-  joining the freeway to the bridge road.
-- Bridge piers and abutment columns are visual only (they stand outside the driving lanes, with no collision).
-  The freeway median is painted, not a solid barrier. Parapets do collide: you scrape along them and are turned
-  back along the deck, never restarted.
+- Valleys exist only at freeway interchanges, and only deep inside a highway ring (the interchanges on the edge of a
+  city stay level). The city has no bridges over freeways, and there are no on/off ramps joining the freeway to the
+  bridge road.
+- The bridge columns are visual only (they stand outside the driving lanes, with no collision). The freeway median is
+  painted, not a solid barrier. Bridge parapets and valley barriers do collide: you scrape along them and are turned
+  back along the road, never restarted. Where the valley peters out at its ends there is no barrier, and the sides
+  are gentle enough to drive up onto.
 - Bridge and multi-lane driving has been checked by Node tests and by looking at screenshots, not by playing it on
   a real GPU or by hand.
 

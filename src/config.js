@@ -20,19 +20,25 @@ export const ROADS = {
 export const BOULEVARD_SHARE = 4;   // one city road line in this many is a boulevard (never the start road)
 
 /**
- * High bridges: at most highway interchanges one road is carried over the other on a deck this far above the freeway.
- * The deck is flat for `flat` metres either side of the junction and ramps down over `ramp` more.
+ * Valley interchanges: at most freeway interchanges one road stays level and is carried across a valley, while the
+ * other freeway dips into that valley and passes underneath. The valley road is `depth` metres below the junction,
+ * flat for `flat` metres either side of it and ramping back up to the normal grade over `ramp` more. To keep the
+ * valley floor above sea level, the road grade around such a junction is raised a little (a plateau).
  */
 export const BRIDGE = {
-  height: 10.5,
+  depth: 8,
   flat: 17,
-  ramp: 50,
-  halfWidth: 14.8,               // deck half-width, including the parapets
-  thickness: 1.3,
+  ramp: 60,
+  halfWidth: 14.8,               // bridge deck half-width, and the distance from the valley road's centre line to its barrier
+  thickness: 1.3,                // deck slab depth
   railHeight: 0.95,
-  minRail: 0.6,                  // parapets (and their collisions) only where the deck is at least this high
-  share: 3,                      // two interchanges in every `share` get a bridge; the rest stay level
-  pierSpacing: 10,
+  minRail: 0.6,                  // parapets and barriers (and their collisions) only where the drop is at least this much
+  share: 3,                      // two interchanges in every `share` get a valley; the rest stay level
+  minGrade: 2,                   // the valley road is kept at least this high above sea level (along its whole length)
+  minWeight: 0.95,               // only deep inside a highway ring (never at the edge of a city)
+  bankStart: 15.5,               // the valley sides start rising this far from the valley road's centre line...
+  bankRun: 6.5,                  // ...over this many metres, plus `bankSlope` more per metre of depth
+  bankSlope: 1,
 };
 export const RAD = 3;            // cells kept loaded around the player, in each direction
 export const CITY_RINGS = 6;     // square rings of city around the origin, then...

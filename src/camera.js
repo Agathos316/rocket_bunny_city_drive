@@ -23,7 +23,7 @@ export class ChaseCamera {
   /** Put the camera directly behind the player straight away (used at the start). */
   snapTo(player) {
     this.heading = player.h;
-    // directly behind and above the car, wherever it is (on the ground or up on a bridge deck)
+    // directly behind and above the car, wherever it is (on the ground, on a bridge or down in a valley)
     this.camera.position.set(player.x - Math.sin(player.h) * CAMERA.distance, player.gys + CAMERA.height, player.z - Math.cos(player.h) * CAMERA.distance);
   }
 
@@ -57,7 +57,7 @@ export class ChaseCamera {
     this.heading += angDiff(player.h, this.heading) * Math.min(1, dt * c.followHeading);
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     this.want.set(player.x - fx * c.distance, player.gys + c.height + player.y * 0.5, player.z - fz * c.distance);
-    this.want.y = Math.max(this.want.y, sgrid(this.want.x, this.want.z) + c.minAboveGround);   // never dip below the ground
+    this.want.y = Math.max(this.want.y, sgrid(this.want.x, this.want.z, player.gys) + c.minAboveGround);   // never dip below the ground (the car's height says which level)
     this.camera.position.lerp(this.want, Math.min(1, dt * c.followPosition));
     this.camera.lookAt(player.x + fx * c.lookAhead, player.gys + c.lookHeight, player.z + fz * c.lookAhead);
   }

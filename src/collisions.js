@@ -11,9 +11,18 @@
  */
 import { BRIDGE, C, RD, PK, COLLISION } from './config.js';
 import { angDiff, capsulePoints } from './util/math.js';
-import { Hr, deckAt, isHwy, isRiver, isStn, riverBridgeHalf, toGrid, worldHeading } from './world/zones.js';
+import { Hr, bridgeAt, valleyAt, isHwy, isRiver, isStn, riverBridgeHalf, toGrid, worldHeading } from './world/zones.js';
 
 const CORNER = 7;   // radius of the rounded block corners
+
+/** The wall a car at (gx, gz) and height `gys` is driving beside, if any: { axis, lat } (lat = offset from the road's centre line). */
+export function railAt(gx, gz, gys) {
+  const b = bridgeAt(gx, gz);
+  if (b && b.clear >= BRIDGE.minRail && gys > Hr(gx, gz) - 2.5) return b;          // up on the bridge
+  const v = valleyAt(gx, gz);
+  if (v && v.drop >= BRIDGE.minRail && Math.abs(gys - (Hr(gx, gz) - v.drop)) < 2.5) return v;   // down on the valley road
+  return null;
+}
 
 export class Collisions {
   /** @param {import('./world/chunkManager.js').ChunkManager} chunks */
@@ -53,17 +62,18 @@ export class Collisions {
   }
 
   /**
-   * The parapets of a high bridge are solid: up on the deck the car is turned back along it and slowed a little
-   * (never a restart). On the road underneath the bridge this does nothing.
+   * Solid edges: the parapets of the bridge that carries the level road across a valley, and the barriers along the
+   * valley road beneath it. The car is turned back along the road and slowed a little (never a restart). They only
+   * count for a car on that level: up on the bridge, or down on the valley road.
    */
   rails(p) {
-    const [gx, gz] = toGrid(p.x, p.z), here = deckAt(gx, gz);
-    if (!here || here.lift < BRIDGE.minRail || p.gys < Hr(gx, gz) + here.lift - 2.5) return;
-    const limit = BRIDGE.halfWidth - 0.44 - COLLISION.blockRadius;   // inside face of the parapet, less the car's radius
+    const [gx, gz] = toGrid(p.x, p.z), here = railAt(gx, gz, p.gys);
+    if (!here) return;
+    const limit = BRIDGE.halfWidth - 0.44 - COLLISION.blockRadius;   // inside face of the wall, less the car's radius
     let worst = 0;
     for (const [wx, wz] of capsulePoints(p.x, p.z, p.h, COLLISION.capsuleOffset)) {
-      const q = deckAt(...toGrid(wx, wz));
-      if (q) worst = Math.max(worst, Math.abs(q.lat) - limit);
+      const q = railAt(...toGrid(wx, wz), p.gys);
+      if (q && q.axis === here.axis) worst = Math.max(worst, Math.abs(q.lat) - limit);
     }
     if (worst <= 0) return;
     const push = -Math.sign(here.lat || 1) * worst;

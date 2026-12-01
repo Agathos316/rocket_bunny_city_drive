@@ -12,7 +12,7 @@
 import { C, CAR, ROADS, TRAFFIC, SIGNALS } from '../config.js';
 import { angDiff } from '../util/math.js';
 import { makeTrafficCar } from '../vehicles/carLibrary.js';
-import { Hr, cityBridgeY, deckLift, isBridgeJunction, isHwy, roadAt, roadSpec, toWorld, worldHeading } from '../world/zones.js';
+import { Hr, cityBridgeY, valleyDrop, isBridgeJunction, isHwy, roadAt, roadSpec, toWorld, worldHeading } from '../world/zones.js';
 
 /** Is there a road leaving intersection (ci, cj) in direction (dx, dz)? */
 const exitExists = (ci, cj, dx, dz) =>
@@ -191,7 +191,7 @@ export class TrafficManager {
     const rel = (cx - a.x) * a.dx + (cz - a.z) * a.dz;           // distance to the intersection ahead
     const key = cx + ',' + cz, ci = cx / C, cj = cz / C;
     const highway = isHwy(ci, cj), radius = highway ? TRAFFIC.highwayTurnRadius : TRAFFIC.cityTurnRadius;
-    const bridged = isBridgeJunction(ci, cj);                     // a high bridge: the roads do not meet, so no turning
+    const bridged = isBridgeJunction(ci, cj);                     // a valley interchange: the roads do not meet, so no turning
 
     if (rel > 0 && rel < radius + 26 && key !== a.key) {          // decide once per intersection
       a.key = key;
@@ -231,8 +231,8 @@ export class TrafficManager {
     const [wx, wz] = toWorld(a.x, a.z);
     a.wx = wx; a.wz = wz;
     a.wh = worldHeading(a.x, a.z, a.h);
-    const axis = a.dx ? 0 : 1, ground = (x, z) => Math.max(Hr(x, z), cityBridgeY(x, z)) + deckLift(x, z, axis);
-    a.y = ground(a.x, a.z);   // the road's height, raised on a high bridge
+    const axis = a.dx ? 0 : 1, ground = (x, z) => Math.max(Hr(x, z), cityBridgeY(x, z)) - valleyDrop(x, z, axis);
+    a.y = ground(a.x, a.z);   // the road's height, lower in a valley
     a.car.root.position.set(wx, a.y + 0.06, wz);
     a.car.root.rotation.y = a.wh;
     const hx = Math.sin(a.h) * 2.5, hz = Math.cos(a.h) * 2.5;   // nose up or down with the slope of the road
